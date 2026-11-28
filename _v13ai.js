@@ -17,7 +17,8 @@
     badDate: "วันที่อ่านไม่ได้", futureDate: "วันที่ในอนาคต", noDate: "ไม่มีวันที่ราคา", oldDate: "ราคาเก่า", noUnit: "ไม่มีหน่วย", unitOdd: "หน่วยไม่เข้าพวก",
     noBrand: "ไม่มีแบรนด์", noSize: "ไม่มีขนาด", noGrade: "ไม่มีเกรด", noImg: "ไม่มีรูป", badLink: "ลิงก์ผิดรูป", space: "รหัสมีช่องว่าง", noCol: "แท็บขาดคอลัมน์" };
   var SEV = { 3: "สำคัญ", 2: "ควรแก้", 1: "เล็กน้อย" };
-  var st = { open: false, tab: "scan", scan: null, list: null, busy: false, filter: "", show: PAGE, sel: {}, err: "" };
+  var KEYS = [["unit", "หน่วย"], ["size", "ขนาด"], ["grade", "เกรด"], ["brand", "แบรนด์"], ["std", "มาตรฐาน"], ["price", "ราคา"]];
+  var st = { open: false, noPrice: false, prog: "", tab: "scan", scan: null, list: null, busy: false, filter: "", show: PAGE, sel: {}, err: "" };
 
   function $(s, r) { return (r || document).querySelector(s); }
   function $all(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -203,21 +204,45 @@
     all.appendChild(cb); all.appendChild(document.createTextNode(" เลือกทั้งหมด (" + nSel + ")")); acts.appendChild(all);
     var ap = el("button", "btn", "อนุมัติที่เลือก"); ap.type = "button"; ap.id = "x13Approve"; ap.disabled = !picked(true).length; ap.addEventListener("click", askApprove);
     var rj = el("button", "btn ghost", "ปัดตกที่เลือก"); rj.type = "button"; rj.id = "x13Reject"; rj.disabled = !nSel; rj.addEventListener("click", function () { decide(false); });
-    acts.appendChild(ap); acts.appendChild(rj); body.appendChild(acts);
-    var ul = el("ul", "x13-rows");
+    acts.appendChild(ap); acts.appendChild(rj);
+    if (L.pending.some(function (x) { return x.item && x.item.price; })) {
+      var np = el("label", "x13-all x13-np"), nc = el("input", ""); nc.type = "checkbox"; nc.id = "x13NoPrice"; nc.checked = !!st.noPrice;
+      nc.addEventListener("change", function () { st.noPrice = nc.checked; });
+      np.appendChild(nc); np.appendChild(document.createTextNode(" อนุมัติรายการใหม่แบบไม่ใส่ราคา")); acts.appendChild(np);
+    }
+    body.appendChild(acts);
+    if (st.prog) { var pg = el("p", "x13-wait", st.prog); pg.setAttribute("role", "status"); body.appendChild(pg); }
+    var ul = el("ul", "x13-rows"), lastCat = null;
     L.pending.forEach(function (x) {
+      if (x.cat !== lastCat) {   /* หัวกลุ่มตามแท็บ · เลือกทั้งแท็บได้ */
+        lastCat = x.cat;
+        var mine = L.pending.filter(function (y) { return y.cat === x.cat && !y.stale; }), gh = el("li", "x13-ghead"), gl = el("label", "x13-all"), gc = el("input", "");
+        gc.type = "checkbox"; gc.id = "x13G_" + encodeURIComponent(x.cat).replace(/[^A-Za-z0-9]/g, ""); gc.checked = mine.length > 0 && mine.every(function (y) { return st.sel[y.id]; }); gc.disabled = !mine.length;
+        gc.addEventListener("change", function () { mine.forEach(function (y) { if (gc.checked) st.sel[y.id] = 1; else delete st.sel[y.id]; }); paint(true); });
+        gl.appendChild(gc); gl.appendChild(document.createTextNode(" " + x.cat + " (" + L.pending.filter(function (y) { return y.cat === x.cat; }).length + ")"));
+        gh.appendChild(gl); ul.appendChild(gh);
+      }
       var li = el("li", "x13-row x13-prop" + (x.stale ? " x13-stale" : "")), lab = el("label", "x13-pick"), c = el("input", ""); c.type = "checkbox"; c.checked = !!st.sel[x.id]; c.id = "x13P_" + x.id;
       c.setAttribute("aria-label", "เลือก " + x.code + " " + x.label);
       c.addEventListener("change", function () { if (c.checked) st.sel[x.id] = 1; else delete st.sel[x.id]; paint(true); });
       lab.appendChild(c); li.appendChild(lab);
-      var a = el("div", "x13-ra"); a.appendChild(codeBtn(x.cat, x.code)); a.appendChild(el("span", "x13-cat", x.cat)); a.appendChild(el("span", "x13-conf x13-c" + (x.conf === "สูง" ? 3 : x.conf === "ต่ำ" ? 1 : 2), "มั่นใจ" + x.conf));
+      var a = el("div", "x13-ra"); a.appendChild(x.item ? el("span", "x13-code", x.code) : codeBtn(x.cat, x.code)); if (!x.item) a.appendChild(el("span", "x13-cat", x.cat)); a.appendChild(el("span", "x13-conf x13-c" + (x.conf === "สูง" ? 3 : x.conf === "ต่ำ" ? 1 : 2), "มั่นใจ" + x.conf));
       li.appendChild(a);
       var b = el("div", "x13-rb"); b.appendChild(el("b", "", x.label));
-      var chg = el("span", "x13-chg"); chg.appendChild(el("del", "", x.old || "(ว่าง)")); chg.appendChild(document.createTextNode(" → ")); chg.appendChild(el("ins", "", x["new"]));
-      b.appendChild(chg);
-      if (x.desc) b.appendChild(el("small", "", x.desc));
+      if (x.item) {   /* รายการใหม่ */
+        b.appendChild(el("span", "x13-chg x13-newd", x.item.desc || ""));
+        b.appendChild(el("small", "", "กลุ่ม " + String(x.code).split("-")[0] + " · " + (x.item.section || "")));
+        var kv = el("span", "x13-kv");
+        KEYS.forEach(function (k) { if (x.item[k[0]]) { var t = el("span", "x13-k" + (k[0] === "price" && st.noPrice ? " x13-off" : "")); t.appendChild(el("i", "", k[1] + " ")); t.appendChild(document.createTextNode(String(x.item[k[0]]))); kv.appendChild(t); } });
+        if (kv.childNodes.length) b.appendChild(kv);
+      } else {
+        var chg = el("span", "x13-chg"); chg.appendChild(el("del", "", x.old || "(ว่าง)")); chg.appendChild(document.createTextNode(" → ")); chg.appendChild(el("ins", "", x["new"]));
+        b.appendChild(chg);
+        if (x.desc) b.appendChild(el("small", "", x.desc));
+      }
       var u = https(x.source);
       if (u) { var ln = el("a", "x13-src", "ที่มา" + (x.srcDate ? " · " + x.srcDate : "")); ln.href = u; ln.target = "_blank"; ln.rel = "noopener noreferrer"; b.appendChild(ln); }
+      else if (x.source) b.appendChild(el("small", "x13-doc", "ที่มา: " + x.source + (x.srcDate ? " · " + x.srcDate : "")));
       if (x.note) b.appendChild(el("small", "x13-n", x.note));
       if (x.stale) b.appendChild(el("small", "x13-warn", x.why || "ข้อมูลในคลังเปลี่ยนไปแล้วหลังจากเสนอ — อนุมัติไม่ได้ ปัดตกได้"));
       li.appendChild(b); ul.appendChild(li);
@@ -227,7 +252,8 @@
   }
   function askApprove() {
     var n = picked(true).length; if (!n || typeof modal !== "function") return;
-    modal('<h3>อนุมัติ ' + n + ' รายการ?</h3><p class="x13-mp">ค่าที่เสนอจะถูกเขียนลงคลังจริง และบันทึกชื่อคุณเป็นผู้อนุมัติ</p>' +
+    var nn = picked(true).filter(function (x) { return x.item; }).length;
+    modal('<h3>อนุมัติ ' + n + ' รายการ?</h3><p class="x13-mp">ค่าที่เสนอจะถูกเขียนลงคลังจริง และบันทึกชื่อคุณเป็นผู้อนุมัติ' + (nn ? ' · เพิ่มรายการใหม่ ' + nn + ' รายการ' + (st.noPrice ? ' (ไม่ใส่ราคา)' : '') : '') + (n > 50 ? ' · ทำทีละ 50 รายการจนครบ' : '') + '</p>' +
       '<div class="mrow"><button type="button" class="btn ghost mclose">ยกเลิก</button><button type="button" class="btn" id="x13Yes">อนุมัติ</button></div>');
     var y = $("#x13Yes"), no = $("#modalHost .mclose");
     if (y) y.onclick = function () { try { closeModal(); } catch (_) {} decide(true); };
@@ -235,16 +261,30 @@
   }
   function decide(approve) {
     var ids = picked(approve).map(function (x) { return x.id; }); if (!ids.length || st.busy) return;
+    var np = approve && st.noPrice && !!document.getElementById("x13NoPrice");   /* อ่านตอนกด (ระหว่างทำ ช่องนี้ไม่แสดง) */
     st.busy = true; st.err = ""; paint(true);
-    call(approve ? "aiApprove" : "aiReject", { ids: ids.slice(0, 50) }, 200000).then(function (r) {
-      var m = approve ? "อนุมัติ " + r.done + " รายการ" : "ปัดตก " + r.done + " รายการ";
-      if (r.stale) m += " · ข้อมูลเปลี่ยนแล้ว " + r.stale;
-      if (r.failed) m += " · เขียนไม่สำเร็จ " + r.failed;
-      if (r.left || ids.length > 50) m += " · ยังเหลือ กดอีกครั้ง";
+    var tot = { done: 0, stale: 0, failed: 0 }, all = ids.length, left = ids.slice();
+    function step() {
+      if (!left.length) return Promise.resolve();
+      var part = left.splice(0, 50);
+      st.prog = (approve ? "กำลังอนุมัติ " : "กำลังปัดตก ") + (all - left.length) + " / " + all + " …"; paint(true);
+      return call(approve ? "aiApprove" : "aiReject", { ids: part, noPrice: np ? 1 : 0 }, 200000).then(function (r) {
+        tot.done += r.done; tot.stale += r.stale || 0; tot.failed += r.failed || 0;
+        if (r.left) left = (Array.isArray(r.leftIds) && r.leftIds.length ? r.leftIds : part.slice(part.length - r.left)).concat(left);   /* ค้าง (หมดเวลา) = ส่งรอบถัดไป ตามรายการที่เซิร์ฟเวอร์บอก */
+        if (r.left && r.done + (r.stale || 0) + (r.failed || 0) === 0) throw new Error("ระบบไม่คืบหน้า ลองใหม่อีกครั้ง");
+        return step();
+      });
+    }
+    step().then(function () {
+      st.noPrice = false;
+      var m = approve ? "อนุมัติ " + tot.done + " รายการ" : "ปัดตก " + tot.done + " รายการ";
+      if (tot.stale) m += " · ข้อมูลเปลี่ยนแล้ว " + tot.stale;
+      if (tot.failed) m += " · เขียนไม่สำเร็จ " + tot.failed;
       say(m);
-      if (approve && r.done) { st.scan = null; try { if (typeof loadData === "function") Promise.resolve(loadData(true)).then(function () { try { renderHub(); } catch (_) {} }, function () {}); } catch (_) {} }
-    }, function (e) { st.err = e.message; }).then(function () { st.busy = false; var keep = st.err; return call("aiList").then(function (d) { st.list = d; st.sel = {}; st.err = keep; }, function () {}); })
-      .then(function () { paint(true); badge(); });
+    }, function (e) { st.err = e.message + (tot.done ? " (ทำไปแล้ว " + tot.done + " รายการ)" : ""); }).then(function () {
+      if (approve && tot.done) { st.scan = null; try { if (typeof loadData === "function") Promise.resolve(loadData(true)).then(function () { try { renderHub(); } catch (_) {} }, function () {}); } catch (_) {} }
+      st.busy = false; st.prog = ""; var keep = st.err; return call("aiList").then(function (d) { st.list = d; st.sel = {}; st.err = keep; }, function () {});
+    }).then(function () { paint(true); badge(); });
   }
   function importFile(file) {
     if (file.size > MAX_FILE) { st.err = "ไฟล์ใหญ่เกินไป (ไม่เกิน 300 รายการต่อไฟล์)"; paint(); return; }
@@ -301,6 +341,7 @@
       ".x13-src{color:var(--blue,#0047AB);font-size:14px;align-self:flex-start;min-height:28px;display:inline-flex;align-items:center}.x13-stale{opacity:1}.x13-warn{color:var(--warn,#B4341C)!important;font-weight:700}",
       ".x13-err{color:var(--warn,#B4341C);background:var(--warn-bg,#FCEDEA);padding:10px 14px;border-radius:var(--r-md,12px);margin:0 0 12px}.x13-wait,.x13-empty,.x13-note{color:var(--gray,#5A5F67);margin:8px 0}",
       ".x13-more{display:flex!important;margin:12px auto 0;align-items:center}.x13-mp{color:var(--gray,#5A5F67)}.x13-skip{max-height:40vh;overflow:auto;padding-left:18px}.x13-skip li{margin:4px 0}",
+      ".x13-ghead{list-style:none;padding:14px 0 4px;border-top:2px solid var(--navy,#062B63);font-weight:700;color:var(--navy,#062B63)}.x13-newd{font-weight:700}.x13-kv{display:flex;flex-wrap:wrap;gap:6px}.x13-k{font-size:13px;background:var(--layer-1,#F4F2ED);border-radius:6px;padding:2px 8px;overflow-wrap:anywhere}.x13-k i{font-style:normal;color:var(--gray,#5A5F67)}.x13-off{text-decoration:line-through}.x13-doc{color:var(--ink-2,#3C4149)!important;overflow-wrap:anywhere}.x13-np{flex:1 1 100%}",
       "@media (max-width:640px){.x13-row{flex-wrap:wrap}.x13-ra{width:auto;flex-direction:row;flex-wrap:wrap;align-items:center;flex:1 1 60%}.x13-rb{flex:1 1 100%}.x13-prop .x13-rb{padding-left:56px}.x13-head,.x13-body{padding:14px}}",
       "@media print{#x13Btn,#x13Page{display:none!important}}"
     ].join("\n");
