@@ -84,3 +84,27 @@ dialog.v16 button:focus-visible,dialog.v16 input:focus-visible,dialog.v16 summar
 html.ds4 dialog.v16 .v16-ck input{width:24px;height:24px;min-height:0;margin:2px 0 0;padding:0;accent-color:var(--navy)}
 .v16-body li+li .v16-ck{border-top:1px solid var(--hair-2)}.v16-ck small{display:block;color:#1E7A4C;font-size:14px}
 html.ds4 .btn.v16-big{width:100%;margin-top:14px;position:sticky;bottom:0}
+
+/* ลิงก์วัสดุ: รหัส BOQ + รหัส Central Spec */
+html.ds4 .v19-b{font:600 14px/1.5 var(--font-sans);color:var(--navy);background:#E6ECF7;border-radius:8px;padding:2px 8px;white-space:nowrap}
+html.ds4 .v19-c{border:0;font:600 14px/1.5 var(--font-sans);color:#1d5c3f;background:#DDF1E7;border-radius:8px;padding:2px 8px;white-space:nowrap}
+html.ds4 button.v19-c{cursor:pointer;text-decoration:underline;text-underline-offset:3px;min-height:32px;min-width:44px}
+html.ds4 button.v19-c:hover{background:#C9E9DA}
+.v19-pair{display:grid;gap:12px;background:#fff;border-radius:16px;padding:14px;margin:8px 0 14px}
+.v19-pair section+section{border-top:1px solid var(--hair-2);padding-top:12px}
+.v19-pair h5{margin:0 0 6px;font-size:15px}.v19-pair p{margin:0 0 6px;overflow-wrap:anywhere}.v19-pair p span{color:var(--gray)}
+.v19-pair a{display:inline-flex;align-items:center;min-height:44px;color:var(--navy);font-weight:600;text-underline-offset:3px}
+.v19-pair summary,.v19-links summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600;color:var(--navy)}
+.v16-body .v19-pair ul{list-style:disc;padding-left:20px;margin:0 0 8px}.v19-pair li{margin:4px 0}
+.v19-in{display:flex;gap:8px}html.ds4 .v19-in .btn{flex:0 0 auto}
+.v19-links{margin-bottom:12px}.v19-links ul{list-style:none;margin:0;padding:0;max-height:320px;overflow:auto}
+.v19-links li{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:4px 10px;align-items:center;padding:8px 0;border-top:1px solid var(--hair-2)}
+.v19-links li>*{justify-self:start}.v19-links li>span{color:var(--gray);font-size:14px}.v19-links small{font-size:14px;overflow-wrap:anywhere}
+[data-cs]{cursor:pointer}td[data-cs],span[data-cs]{text-decoration:underline;text-decoration-color:#9fb3d6;text-underline-offset:4px}
+[data-cs]:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+#v19tip{position:fixed;z-index:1200;width:300px;max-width:calc(100vw - 24px);background:#fff;color:var(--ink);border-radius:16px;box-shadow:0 0 0 1px var(--hair),0 12px 32px rgba(6,43,99,.22);overflow:hidden;pointer-events:none;font:400 15px/1.45 var(--font-sans)}
+#v19tip[hidden]{display:none}
+#v19tip .im{display:block;height:130px;background:#eef3fb center/cover no-repeat}
+#v19tip>div{padding:12px 14px}#v19tip p{margin:0 0 6px;overflow-wrap:anywhere}#v19tip p:last-child{margin:0}#v19tip .m{color:var(--gray);font-size:14px}
+dialog.v16 #modalHost :is(#mEdit,#mCopy,#mProj,#mPrice,#mAcc,#mBimAdd,[data-delacc],.mrow .btn:not(.mclose):not(.v19-cp)){display:none!important}
+@media (max-width:480px){.v19-links li{grid-template-columns:auto auto}.v19-links small{grid-column:1/-1}}

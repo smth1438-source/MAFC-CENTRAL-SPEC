@@ -57,7 +57,7 @@
   /* ---------- เปิดโมเดล ---------- */
   function finish16(m, file) {
     m.file = file; m.sum = m.types.map(function (t, i) { return { i: i, t: t, n: 0, q: 0, r: 0, f: [0, 0, 0, 0, 0], fl: {}, d: 0, cv: 0 }; });
-    m.elems.forEach(function (e) { var s = m.sum[e.t]; s.n++; s.q += e.q; s.r += e.r; s.f[e.f]++; if (e.d) s.d++; s.fl[e.s] = (s.fl[e.s] || 0) + e.q; });
+    m.elems.forEach(function (e) { var s = m.sum[e.t]; s.n++; if (e.b != null) { s.b = s.b || {}; s.b[e.b] = (s.b[e.b] || 0) + 1; } s.q += e.q; s.r += e.r; s.f[e.f]++; if (e.d) s.d++; s.fl[e.s] = (s.fl[e.s] || 0) + e.q; });
     m.byK = {}; m.types.forEach(function (t, i) { m.byK[t.k] = i; }); return m;
   }
   function gz(b64, T) {
@@ -67,7 +67,7 @@
   function openBaked(url, name) { return fetch(url).then(function (r) { if (!r.ok) throw Error("โหลดโมเดลไม่ได้"); return r.json(); }).then(function (m) { return Promise.all([gz(m.pos, Uint16Array), gz(m.idx, Uint32Array)]).then(function (a) { m.pos = a[0]; m.idx = a[1]; return finish16(m, name); }); }); }
   function openFile(f, on) {
     return new Promise(function (ok, no) {
-      var w; try { w = new Worker(SRC + PRE + "16ifcwork.js"); } catch (e) { no(Error("เครื่องนี้เปิดตัวอ่าน IFC ไม่ได้")); return; }
+      var w; try { w = new Worker(SRC + PRE + "16ifcwork.js?v=2"); } catch (e) { no(Error("เครื่องนี้เปิดตัวอ่าน IFC ไม่ได้")); return; }
       w.onmessage = function (ev) { var d = ev.data; if (d.say) on(d.say, d.p); else { w.terminate(); if (d.err) no(Error(/memory|alloc|RangeError|Aborted/i.test(d.err) ? "หน่วยความจำไม่พอสำหรับไฟล์นี้ ลองเปิดบนคอมพิวเตอร์" : "อ่านไฟล์นี้ไม่ได้")); else if (!d.model.elems.length) no(Error("ไม่พบพื้น ผนัง ฝ้า ประตูหน้าต่าง หรือสุขภัณฑ์ในไฟล์นี้")); else ok(finish16(d.model, f.name)); } };
       w.onerror = function (e) { e.preventDefault && e.preventDefault(); w.terminate(); no(Error("เปิดตัวอ่าน IFC ไม่สำเร็จ")); };
       w.postMessage({ file: f, wasm: new URL(SRC + PRE + "16ifc.wasm", location.href).href });
@@ -81,8 +81,8 @@
     Object.keys(L.spec).forEach(function (k) {
       var sp = L.spec[k], i = m.byK[k]; if (i == null || sp.skip) return; var s = m.sum[i], c = s.t.c;
       Object.keys(s.fl).forEach(function (f) {
-        var loc = c === "R" ? "หลังคา" : place(m, f), key = [sp.cat, sp.code, loc].join("|"), x = P[key] || (P[key] = { key: key, sp: sp, c: c, loc: loc, q: 0, unit: s.t.u, types: [], miss: 0, geo: 0, cv: 0 });
-        x.q += s.fl[f]; x.types.push(s.t.l); if (s.f[4]) x.miss = 1; x.geo += s.f[1]; x.cv += s.f[3];
+        var loc = c === "R" ? "หลังคา" : place(m, f), key = [sp.cat, sp.code, loc].join("|"), x = P[key] || (P[key] = { key: key, sp: sp, c: c, loc: loc, q: 0, unit: s.t.u, types: [], boq: {}, miss: 0, geo: 0, cv: 0 });
+        x.q += s.fl[f]; x.types.push(s.t.l); txt(sp.boq).split(", ").forEach(function (b) { if (b) x.boq[b] = 1; }); if (s.f[4]) x.miss = 1; x.geo += s.f[1]; x.cv += s.f[3];
       });
     });
     return P;
@@ -119,7 +119,42 @@
   }
   function qtyOf(x) { return x.miss ? "" : String(Math.round(x.q * 100) / 100); }
   function flag(x) { return [x.miss ? "โมเดลไม่มีจำนวน" : "", x.geo ? "พื้นที่คิดจากรูปทรง ไม่ตรงเลขที่ Revit ส่งมา" : "", x.cv ? "มีชิ้นโค้งหรือซับซ้อน ควรตรวจพื้นที่ซ้ำ" : ""].filter(Boolean).join(" · "); }
-  function note(x, m) { return "จากโมเดล " + m.file + ": " + x.types.slice(0, 3).join(", ") + (x.types.length > 3 ? " และอีก " + (x.types.length - 3) + " ชนิด" : ""); }
+  function note(x, m) { return "จากโมเดล " + m.file + ": " + x.types.slice(0, 3).join(", ") + (x.types.length > 3 ? " และอีก " + (x.types.length - 3) + " ชนิด" : "") + (Object.keys(x.boq).length ? " · รหัส BOQ " + Object.keys(x.boq).join(", ") : ""); }
+
+  /* ---------- รหัส BOQ ของวัสดุ ----------
+     มาจากเล่ม BOQ ที่ผูกชิ้นงานด้วย GUID (m.boq) หรือที่ผู้ใช้กรอกเอง (p.cover.ifc.boq[ชนิด]) ไม่เดารหัสให้ */
+  function boqOf(p, m, t, e) {
+    var L = link(p), my = txt((L.boq || {})[t.k]), sp = L.spec[t.k]; if (my) return [{ c: my, my: 1 }];
+    if (!m || !m.boq) return sp && sp.boq ? sp.boq.split(", ").map(function (x) { return { c: x.replace(/ \(.*$/, ""), old: 1 }; }) : [];
+    if (e) return e.b != null ? [m.boq.lines[e.b]] : e.x ? [{ c: e.x, lost: 1 }] : [];     /* แตะชิ้นไหน บอกเฉพาะรหัสของชิ้นนั้น */
+    var b = (m.sum[m.byK[t.k]] || {}).b; if (!b) return [];
+    return Object.keys(b).sort(function (x, y) { return b[y] - b[x]; }).map(function (i) { return m.boq.lines[i]; });
+  }
+  /* รหัส Central Spec ที่เล่ม BOQ เขียนไว้ เช่น "(F13-3)" · F3-6-2 เป็นรหัสในแบบ ไม่นับ */
+  function specIn(s) { return (String(s).match(/(?:^|[^A-Za-z0-9-])[A-Z]{1,4}\d{0,2}-\d{1,3}(?![\d-])/g) || []).map(function (x) { return x.replace(/^[^A-Za-z]+/, ""); }).filter(function (x, i, a) { return a.indexOf(x) === i; }); }
+  function boqLines(p, m, t) { return boqOf(p, m, t).map(function (x) { return [x.i].concat(x.m || []).join(" ; "); }).join(" ; "); }
+  /* ข้อความจากเล่ม BOQ: รหัสสเปกในข้อความกดได้ · ไม่มีรหัสแต่เลขรุ่นตรงคลังแถวเดียว = ต่อท้ายให้ */
+  function linkify(s) {
+    var C = specIn(s).filter(anyCode), out = h(s), done = {};
+    C.forEach(function (c) { out = out.replace(new RegExp("(^|[^A-Za-z0-9-])" + c + "(?![\\d-])"), function (a, b) { return b + chip(c); }); done[c] = 1; });
+    if (!C.length) { var nos = modelNos(s), H = {}; if (nos.length) ORDER.forEach(function (o) { lib(o).forEach(function (x) { var b = modelNos(x.r.desc + " " + x.r.size); if (nos.some(function (a) { return b.indexOf(a) >= 0; })) H[x.r.code] = 1; }); }); H = Object.keys(H); if (H.length === 1) out += " " + chip(H[0]); }
+    return out;
+  }
+  function chip(c, cat) { return '<button type="button" class="v19-c" data-cs="' + h(c) + '"' + (cat ? ' data-cat="' + h(cat) + '"' : "") + ">" + h(c) + "</button>"; }
+  /* ข้อความที่เก็บกับโครงการ: ชนิดเดียวมีหลายรหัส ให้บอกจำนวนของแต่ละรหัส */
+  function boqNote(p, m, t) {
+    var B = boqOf(p, m, t); if (B.length < 2 || B[0].old) return boqTxt(p, m, t); var i = m.byK[t.k], Q = {};
+    m.elems.forEach(function (e) { if (e.t === i) { var c = e.b != null ? m.boq.lines[e.b].c : "ไม่มีรหัส"; Q[c] = (Q[c] || 0) + e.q; } });
+    return Object.keys(Q).map(function (c) { return c + " (" + fmt(Q[c]) + " " + t.u + ")"; }).join(", ");
+  }
+  /* ผลรวมในโมเดลของบรรทัด BOQ เดียวกัน เทียบกับเล่ม */
+  function lineCmp(m, x) {
+    if (x.q == null) return ""; var u = String(x.u).replace(/บาน|ชุด/, "ชุด"), q = 0, ok = true, i = m.boq ? m.boq.lines.indexOf(x) : -1; if (i < 0) return "";
+    m.elems.forEach(function (e) { if (e.b === i) { if (m.types[e.t].u !== u) ok = false; q += e.q; } });
+    var a = "ในเล่มใส่ " + fmt(x.q) + " " + x.u; if (!ok || !q) return a; var d = x.q / q;
+    return a + (Math.abs(d - 1) <= 0.02 ? " ตรงกับโมเดล" : ", โมเดลรวม " + fmt(q) + " " + x.u + (d > 1 && d <= 1.12 ? " (เล่มอาจรวมเผื่อ)" : " ตัวเลขต่างกัน ควรตรวจ"));
+  }
+  function boqTxt(p, m, t) { return boqOf(p, m, t).map(function (x) { return x.c; }).join(", "); }
 
   /* ---------- ข้อเสนอ ---------- */
   function stateOf(p, k) { var s = link(p).spec[k]; if (s) return s.skip ? "skip" : "ok"; var a = (props[p.id] || {})[k]; return a && a.picks.length ? "ai" : "none"; }
@@ -127,14 +162,19 @@
   function lacks(t) { var n = modelNos(t.n); if (!n.length) return ""; return lib(t.c).some(function (x) { var b = modelNos(x.r.desc + " " + x.r.size); return n.some(function (a) { return b.indexOf(a) >= 0; }); }) ? "" : n[0]; }
   function clash(t, picked) {     /* รหัสในแบบไปตรงกับรหัสคลังที่เป็นคนละของ */
     var m = t.l.match(/^\s*([A-Z]{1,3}\d+-\d+)/i), x = m && anyCode(m[1].toUpperCase()); if (!x || x.r.code === picked) return "";
-    var ds = txt(x.r.desc); return "ระวังเลขรหัสชนกัน: " + m[1].toUpperCase() + " ในคลังคือ “" + (ds.length > 80 ? ds.slice(0, 80).replace(/\s+\S*$/, "") + "…" : ds) + "”" + (sizeFit(t, x.r) < 0 ? " ขนาดไม่ตรงกับแบบ" : "") + " จึงไม่จับคู่ให้จากเลขรหัส";
+    var ds = txt(x.r.desc); return "ระวังเลขรหัสชนกัน: " + m[1].toUpperCase() + " ในคลังคือ “" + (ds.length > 80 ? ds.slice(0, 80).replace(/\s+\S*$/, "") + "…" : ds) + "”" + (sizeFit(t, x.r) < 0 ? " ขนาดไม่ตรงกับแบบ" : "") + " ตรวจให้ตรงกับชื่อในโมเดลก่อนใช้";
   }
   function byModelNo(m, p) {      /* เลขรุ่นตรงกันพอดี ไม่ต้องใช้ AI */
     var n = 0, B = props[p.id] || (props[p.id] = {});
     m.types.forEach(function (t) {
-      if (link(p).spec[t.k] || (B[t.k] && B[t.k].exact)) return; var nos = modelNos(t.n); if (!nos.length) return;
+      if (link(p).spec[t.k] || (B[t.k] && B[t.k].exact)) return; var bl = boqLines(p, m, t), bc = specIn(bl).filter(function (c) { return find(t.c, c); });
+      if (bc.length && !(B[t.k] && B[t.k].boq)) { var wait = /รอสเปก/.test(bl), est = /ประมาณการ/.test(bl), same = bc.length === 1 && t.l.toUpperCase().indexOf(bc[0]) >= 0;
+        /* เล่มแค่ทวนรหัสจากชื่อในแบบ: นับว่าตรงต่อเมื่อเล่มเขียนยี่ห้อหรือรุ่นตรงกับคลังด้วย */
+        if (!wait && bc.length === 1) { var dsc = (find(t.c, bc[0]).r.desc + " " + find(t.c, bc[0]).r.brand).toUpperCase(), wd = (bl.replace(/[A-Z]{1,4}\d{0,2}-\d{1,3}/g, " ").toUpperCase().match(/[A-Z][A-Z0-9]{2,}|ตราช้าง|ยิปรอค/g) || []).filter(function (w) { return !/^(IFC|WPC|UPVC|SPC|MASS|CEILINGS?|FLOORS?|TERRAZZO)$/.test(w) && dsc.indexOf(w) >= 0; }); if (!wd.length) est = est || "x"; } B[t.k] = { boq: 1, st: bc.length === 1 && !wait && !est ? "match" : "choose", picks: bc.slice(0, 3).map(function (c) { return { code: c, why: "เล่ม BOQ เขียนรหัสนี้ไว้" + (wait ? " แต่ระบุว่ารอสเปก" : est === true ? " แต่เป็นการประมาณการ" : est ? " แต่ไม่บอกยี่ห้อหรือรุ่น อาจเป็นรหัสในแบบ ตรวจก่อนใช้" : "") }; }), ask: "", by: "BOQ" }; n++; }
+      if (B[t.k] && B[t.k].boq) return;
+      var own = modelNos(t.n), bm = own.length ? [] : modelNos(bl), nos = own.length ? own : bm; if (!nos.length) return;
       var hit = lib(t.c).filter(function (x) { var b = modelNos(x.r.desc + " " + x.r.size); return nos.some(function (a) { return b.indexOf(a) >= 0; }); });
-      if (hit.length === 1) { B[t.k] = { exact: 1, st: "match", picks: [{ code: hit[0].r.code, why: "เลขรุ่น " + nos.find(function (a) { return modelNos(hit[0].r.desc + " " + hit[0].r.size).indexOf(a) >= 0; }) + " ตรงกัน" }], by: "รุ่น" }; n++; }
+      if (hit.length === 1) { B[t.k] = { exact: 1, st: "match", picks: [{ code: hit[0].r.code, why: "เลขรุ่น " + nos.find(function (a) { return modelNos(hit[0].r.desc + " " + hit[0].r.size).indexOf(a) >= 0; }) + (bm.length ? " ที่ระบุใน BOQ ตรงกัน" : " ตรงกัน") }], by: "รุ่น" }; n++; }
     });
     return n;
   }
@@ -167,7 +207,7 @@
     return bad;
   }
   function sure(p, t) { var a = (props[p.id] || {})[t.k]; if (!a || link(p).spec[t.k] || a.st !== "match" || a.picks.length !== 1) return false; var r = find(t.c, a.picks[0].code); return !!r && (a.exact || (sizeOk(t, r.r) && !lacks(t))); }
-  function confirm(p, t, code, by) { var r = find(t.c, code); if (!r) return false; var L = link(p), pr = r.cat.sheet + "|" + code; L.spec[t.k] = { code: code, cat: r.cat.sheet, by: by }; if (L.put) Object.keys(L.put).forEach(function (k) { if (pairOf(k) === pr) delete L.put[k]; }); return pr; }
+  function confirm(p, t, code, by) { var r = find(t.c, code); if (!r) return false; var L = link(p), pr = r.cat.sheet + "|" + code; L.spec[t.k] = { code: code, cat: r.cat.sheet, by: by }; var bq = boqNote(p, models[p.id], t); if (bq) L.spec[t.k].boq = bq; L.spec[t.k].l = t.l; if (L.put) Object.keys(L.put).forEach(function (k) { if (pairOf(k) === pr) delete L.put[k]; }); return pr; }
 
   /* ---------- หน้าจอ ---------- */
   function openView(p, m) {
@@ -179,7 +219,7 @@
     document.body.appendChild(d); d.showModal(); document.documentElement.classList.add("v16-lock");
     var S = { cat: "", fl: -1, sel: null, elem: null, q: "", busy: "", ab: null, showAll: false }, V = null, el = function (s) { return d.querySelector(s); };
     byModelNo(m, p);
-    D = { close: function () { if (S.ab) S.ab.abort(); if (V) V.free(); V = null; D = null; document.documentElement.classList.remove("v16-lock"); if (d.open) d.close(); d.remove(); window.renderProjDetail(p); var b = document.getElementById("v16open"); if (b) b.focus({ preventScroll: true }); } };
+    D = { close: function () { if (S.ab) S.ab.abort(); if (window.__mafcSpecLink) window.__mafcSpecLink.hide(true); if (V) V.free(); V = null; D = null; document.documentElement.classList.remove("v16-lock"); if (d.open) d.close(); d.remove(); window.renderProjDetail(p); var b = document.getElementById("v16open"); if (b) b.focus({ preventScroll: true }); } };
     d.addEventListener("cancel", function (e) { e.preventDefault(); if (S.sel != null) back(); else if (S.rev) { S.rev = false; draw(); } else D.close(); });
 
     function real(s) { return s.t.u !== "ตร.ม." || s.q >= 0.05; }
@@ -216,7 +256,7 @@
       var L = types().filter(vis), H = banner(), rank = { ai: 0, none: 1, ok: 2, skip: 3 };
       ORDER.forEach(function (c) {
         var g = L.filter(function (s) { return s.t.c === c; }).sort(function (a, b) { return rank[stateOf(p, a.t.k)] - rank[stateOf(p, b.t.k)] || b.q - a.q; }); if (!g.length) return;
-        H += "<h4>" + CATN[c] + "</h4><ul>" + g.map(function (s) { var st = stateOf(p, s.t.k); return '<li><button type="button" class="v16-row" data-t="' + s.i + '"><i class="v16-dot ' + st + '"></i><span class="v16-nm">' + h(s.t.l) + (s.t.w ? " <small>" + dimTxt([s.t.w * 100, s.t.h * 100]) + "</small>" : "") + '</span><span class="v16-qt">' + h(qtyTxt(s)) + '</span><span class="v16-sp ' + st + '">' + h(rowTxt(s.t)) + "</span></button></li>"; }).join("") + "</ul>";
+        H += "<h4>" + CATN[c] + "</h4><ul>" + g.map(function (s) { var st = stateOf(p, s.t.k); return '<li><button type="button" class="v16-row" data-t="' + s.i + '"><i class="v16-dot ' + st + '"></i><span class="v16-nm">' + h(s.t.l) + (s.t.w ? " <small>" + dimTxt([s.t.w * 100, s.t.h * 100]) + "</small>" : "") + '</span><span class="v16-qt">' + h(qtyTxt(s)) + '</span><span class="v16-sp ' + st + '">' + (boqTxt(p, m, s.t) ? '<b class="v19-b">BOQ ' + h(boqTxt(p, m, s.t)) + "</b> " : "") + (st === "ok" ? '<b class="v19-c" data-hov="' + h(link(p).spec[s.t.k].code) + '" data-cat="' + h(link(p).spec[s.t.k].cat) + '">' + h(link(p).spec[s.t.k].code) + "</b> " + h(rowTxt(s.t).slice(link(p).spec[s.t.k].code.length + 1)) : h(rowTxt(s.t))) + "</span></button></li>"; }).join("") + "</ul>";
       });
       var sk = m.skip, X = Object.keys(sk.X), xn = X.reduce(function (a, k) { return a + sk.X[k]; }, 0), tiny = m.sum.length - types().length;
       H += '<details class="v16-out"><summary>ที่ไม่รวมในรายการนี้</summary><p>งานโครงสร้าง ' + fmt(sk.ST) + " ชิ้น · งานระบบและอุปกรณ์อื่น " + fmt(xn) + " ชิ้น" + (tiny ? " · ชิ้นเล็กกว่า 0.05 ตร.ม. " + tiny + " ชนิด" : "") + "</p><p>" + h(X.sort(function (a, b) { return sk.X[b] - sk.X[a]; }).slice(0, 14).map(function (k) { return k + " (" + sk.X[k] + ")"; }).join(" · ")) + (X.length > 14 ? " · และอีก " + (X.length - 14) + " ชนิด" : "") + "</p></details>";
@@ -226,8 +266,15 @@
       var x = find(t.c, code); if (!x) return ""; var r = x.r, f = sizeFit(t, r), u = ""; try { u = imgSrc(r) || ""; } catch (_) {}
       return '<article class="v16-card"><span class="v16-im"' + (/^(https?:|data:image\/)/.test(u) ? " data-im=\"" + h(u) + '"' : "") + ">" + h(x.cat.code) + '</span><div><b class="v16-code">' + h(r.code) + "</b><p>" + h(r.desc) + "</p><small>" + h([r.brand, r.size, r.grade ? "เกรด " + r.grade : ""].filter(function (z) { return z && z !== "-"; }).join(" · ")) + "</small>" + (why ? '<p class="v16-why">' + h(why) + "</p>" : "") + (f < 0 ? '<p class="v16-bad">ขนาดไม่ตรงกับแบบ (' + dimTxt(typeDims(t)) + ")</p>" : "") + '</div><button type="button" class="btn' + (main ? "" : " ghost") + '" data-use="' + h(code) + '">ใช้ตัวนี้</button></article>';
     }
+    /* คู่ลิงก์วัสดุ: รหัส BOQ กับรหัส Central Spec */
+    function pair(t, e) {
+      var B = boqOf(p, m, t, e), sp = link(p).spec[t.k], r = sp && !sp.skip && find(t.c, sp.code), url = m.boq && /^https:/.test(m.boq.url || "") ? m.boq.url : "";
+      return '<div class="v19-pair"><section><h5>รหัส BOQ</h5>' + (B.length && !S.bqe ? B.slice(0, 4).map(function (x) { return '<p><b class="v19-b">' + h(x.c) + "</b> " + (x.i ? linkify(x.i) : x.lost ? "ไม่พบบรรทัดนี้ในเล่ม" : x.old ? "บันทึกไว้กับโครงการ" : "กรอกเอง") + (x.f ? " <span>หมายเหตุในเล่ม: " + h(x.f) + "</span>" : "") + (x.q != null ? " <span>" + h(lineCmp(m, x)) + "</span>" : "") + "</p>" + (x.m ? "<details><summary>วัสดุในบรรทัดนี้ " + x.m.length + " อย่าง</summary><ul>" + x.m.map(function (z) { return "<li>" + linkify(z) + "</li>"; }).join("") + "</ul></details>" : ""); }).join("") + (B.length > 4 ? "<p>และอีก " + (B.length - 4) + " รหัส</p>" : "") + '<button type="button" class="v16-back" data-a="bqe">แก้รหัสเอง</button> ' + (url && !B[0].my ? '<a href="' + h(url) + '" target="_blank" rel="noopener">เปิดเล่ม ' + h(m.boq.src) + "</a>" : "") :
+        (S.bqe ? "" : "<p>" + (m.boq ? (e ? "ชิ้นที่แตะไม่มีรหัสใน " : "ชนิดนี้ไม่มีบรรทัดใน ") + h(m.boq.src) + (e && boqTxt(p, m, t) ? " (ชิ้นอื่นของชนิดนี้ใช้ " + h(boqTxt(p, m, t)) + ")" : "") : "เล่ม BOQ ยังไม่ได้ผูกกับโมเดลนี้") + "</p>") + '<div class="v19-in"><input id="v19bq" autocomplete="off" maxlength="40" aria-label="รหัส BOQ" placeholder="เช่น AR.04.010" value="' + h((link(p).boq || {})[t.k] || "") + '"><button type="button" class="btn ghost" data-a="bqs">บันทึก</button></div>') +
+        "</section><section><h5>รหัส Central Spec</h5>" + (r ? '<p><button type="button" class="v19-c" data-cs="' + h(sp.code) + '" data-cat="' + h(sp.cat) + '">' + h(sp.code) + "</button> " + h(r.r.desc) + "</p>" : "<p>" + (sp && sp.skip ? "ข้ามชนิดนี้" : "ยังไม่ลิงก์ เลือกวัสดุจากคลังด้านล่าง") + "</p>") + "</section></div>";
+    }
     function detail() {
-      var s = m.sum[S.sel], t = s.t, sp = link(p).spec[t.k], a = (props[p.id] || {})[t.k], N = [], e = S.elem, H = '<button type="button" class="v16-back" data-a="back">‹ รายการทั้งหมด</button><h4 class="v16-tn">' + h(t.l) + "</h4>";
+      var s = m.sum[S.sel], t = s.t, sp = link(p).spec[t.k], a = (props[p.id] || {})[t.k], N = [], e = S.elem, H = '<button type="button" class="v16-back" data-a="back">‹ รายการทั้งหมด</button><h4 class="v16-tn">' + h(t.l) + "</h4>" + pair(t, e);
       H += '<dl class="v16-dl"><div><dt>จำนวนรวม</dt><dd>' + h(s.f[4] ? "ไม่มีในโมเดล" : fmt(s.q) + " " + t.u) + "</dd></div><div><dt>ชิ้นในโมเดล</dt><dd>" + fmt(s.n) + "</dd></div>" + (t.w ? "<div><dt>ขนาด</dt><dd>" + dimTxt([t.w * 100, t.h * 100]) + "</dd></div>" : "") + "</dl><p class=\"v16-fls\">" + Object.keys(s.fl).map(function (f) { return h(place(m, f)) + (s.f[4] ? "" : " " + fmt(s.fl[f]) + " " + t.u); }).join(" · ") + (e && t.u === "ตร.ม." ? " · ชิ้นที่แตะ " + fmt(e.q) + " " + t.u : "") + "</p>";
       if (s.f[4]) N.push((t.c === "G" ? "ไฟล์นี้ไม่ได้ส่งความยาวราวมา" : s.f[4] + " ชิ้นไม่มีพื้นที่ในโมเดล") + " ต้องกรอกจำนวนเองในโครงการ");
       if (s.d) N.push(s.d + " ชิ้น ชั้นที่ Revit ระบุไม่ตรงกับความสูงจริง ใช้ชั้นตาม Revit");
@@ -238,7 +285,7 @@
       if (N.length) H += '<ul class="v16-note">' + N.map(function (x) { return "<li>" + h(x) + "</li>"; }).join("") + "</ul>";
       if (sp) H += "<h5>สเปกที่ยืนยันแล้ว</h5>" + (sp.skip ? '<p class="v16-em">ข้ามชนิดนี้ ไม่ลงโครงการ</p>' : card(t, sp.code, "", false).replace(/<button[\s\S]*<\/button>/, "")) + '<div class="v16-acts">' + (same(t).length ? '<button type="button" class="btn" data-a="same">ใช้ ' + h(sp.code) + " กับอีก " + same(t).length + " ชนิด</button>" : "") + '<button type="button" class="btn ghost" data-a="undo">เปลี่ยนหรือยกเลิก</button></div>' + (same(t).length ? '<p class="v16-em">อีก ' + same(t).length + " ชนิดคือ " + h(same(t).map(function (s) { return s.t.l + " (" + qtyTot(s) + ")"; }).join(", ")) + "</p>" : "");
       else {
-        if (a && a.picks.length) H += "<h5>" + (a.by === "รุ่น" ? "เลขรุ่นตรงกับคลัง" : a.st === "match" ? "AI เสนอ" : "AI เสนอให้เลือก") + "</h5>" + (a.ask ? '<p class="v16-em">' + h(a.ask) + "</p>" : "") + a.picks.map(function (x, i) { return card(t, x.code, x.why, i === 0); }).join("");
+        if (a && a.picks.length) H += "<h5>" + (a.by === "BOQ" ? "เล่ม BOQ ระบุไว้" : a.by === "รุ่น" ? "เลขรุ่นตรงกับคลัง" : a.st === "match" ? "AI เสนอ" : "AI เสนอให้เลือก") + "</h5>" + (a.ask ? '<p class="v16-em">' + h(a.ask) + "</p>" : "") + a.picks.map(function (x, i) { return card(t, x.code, x.why, i === 0); }).join("");
         else if (a) H += '<h5>AI ยังเสนอไม่ได้</h5><p class="v16-em">' + h(a.ask || "ไม่พบวัสดุที่ตรงในคลัง") + "</p>";
         H += (hasAI() ? '<div class="v16-ask"><label for="v16w">บอก AI ว่าอยากได้แบบไหน</label><div><input id="v16w" autocomplete="off" placeholder="เช่น โทนเบจ ผิวด้าน แบรนด์ COTTO" value="' + h(S.wish || "") + '"><button type="button" class="btn v16-ai" data-a="one"' + (S.busy ? " disabled" : "") + ">" + (S.busy ? "กำลังคิด" : "ให้ AI เสนอ") + '</button></div></div>' : "") + '<h5>เลือกจากคลังเอง</h5><input type="search" id="v16q" aria-label="ค้นหาในคลัง" placeholder="ค้นหารหัส ชื่อ แบรนด์ ขนาด" value="' + h(S.q) + '"><div id="v16pick"></div><button type="button" class="v16-skip" data-a="skip">ชนิดนี้ไม่ต้องใส่สเปก</button>';
       }
@@ -259,7 +306,7 @@
       el(".v16-body").innerHTML = '<button type="button" class="v16-back" data-a="norev">‹ กลับ</button><h4>ตรงชัดเจน' + (S.cat ? "ในหมวด" + CATN[S.cat] : "") + '</h4><p class="v16-em">เอาเครื่องหมายออกจากตัวที่ยังไม่ต้องการ แล้วกดยืนยัน</p><ul>' + L.map(function (s) { var a = props[p.id][s.t.k].picks[0], r = find(s.t.c, a.code).r; return '<li><label class="v16-ck"><input type="checkbox"' + (S.off && S.off[s.t.k] ? "" : " checked") + ' data-r="' + s.i + '"><span><b>' + h(s.t.l) + "</b> " + h(qtyTot(s)) + "<br>" + h(r.code + " " + r.desc) + "<small>" + h(a.why) + "</small></span></label></li>"; }).join("") + '</ul><button type="button" class="btn v16-big" data-a="sure2">ยืนยันลงโครงการ</button>';
     }
     function qtyTot(s) { return s.f[4] ? "ไม่มีจำนวนในโมเดล" : fmt(s.q) + " " + s.t.u; }
-    function choose(i, e) { var same = S.sel === i; if (S.sel == null) S.top = el(".v16-body").scrollTop; S.sel = i; S.elem = e || null; if (!same) { S.q = ""; S.wish = ""; S.showAll = false; } draw(); if (!same) { el(".v16-body").scrollTop = 0; el(".v16-body").focus({ preventScroll: true }); if (!e && V) V.look(i); } }
+    function choose(i, e) { var same = S.sel === i; if (S.sel == null) S.top = el(".v16-body").scrollTop; S.sel = i; S.elem = e || null; S.bqe = false; if (window.__mafcSpecLink) window.__mafcSpecLink.hide(); if (!same) { S.q = ""; S.wish = ""; S.showAll = false; } draw(); if (!same) { el(".v16-body").scrollTop = 0; el(".v16-body").focus({ preventScroll: true }); if (!e && V) V.look(i); } }
     function back() { var i = S.sel; S.sel = null; S.elem = null; draw(); el(".v16-body").scrollTop = S.top || 0; var b = el('[data-t="' + i + '"]'); if (b) b.focus({ preventScroll: true }); }
 
     /* AI: หมวดละหนึ่งคำขอ ล้มหมวดไหนบอกหมวดนั้น ไม่วนเอง */
@@ -289,6 +336,9 @@
         case "back": back(); break;
         case "fit": if (V) V.fit(); break;
         case "stop": if (S.ab) S.ab.abort(); break;
+        case "bqe": S.bqe = true; draw(); el("#v19bq").focus(); break;
+        case "bqs": var tb = m.sum[S.sel].t, Lb = link(p), vb = txt(el("#v19bq").value).slice(0, 40); if (!vb && !S.bqe) { say("ยังไม่ได้ใส่รหัส"); break; } S.bqe = false; Lb.boq = Lb.boq || {}; if (vb) Lb.boq[tb.k] = vb; else delete Lb.boq[tb.k];
+          var sb = Lb.spec[tb.k]; if (sb && !sb.skip) { if (vb) { if (sb.boq && !sb.bk && !sb.bm) sb.bk = sb.boq; sb.boq = vb; sb.bm = 1; } else { var bk = m.boq ? boqNote(p, m, tb) : sb.bk; if (bk) sb.boq = bk; else if (sb.bm) delete sb.boq; delete sb.bk; delete sb.bm; } if (!m.unitWarn) { done("บันทึกรหัส BOQ แล้ว", [pairIn(tb)]); break; } } p.updatedAt = Date.now(); saveProjects(); draw(); say("บันทึกรหัส BOQ แล้ว"); break;
         case "more": S.showAll = true; pick(); break;
         case "skip": link(p).spec[m.sum[S.sel].t.k] = { skip: 1, by: "ข้าม" }; saveProjects(); draw(); back(); break;
         case "same": if (m.unitWarn) { say("หน่วยของไฟล์ไม่ใช่เมตร ยังแก้รายการในโครงการไม่ได้"); break; } var t0 = m.sum[S.sel].t, c0 = link(p).spec[t0.k].code, L0 = same(t0); done("ใส่ " + c0 + " เพิ่มอีก " + L0.length + " ชนิดแล้ว", L0.map(function (s) { return confirm(p, s.t, c0, "ai"); })); break;
@@ -306,7 +356,7 @@
     });
     d.addEventListener("input", function (e) { if (e.target.id === "v16q") { S.q = e.target.value; S.showAll = false; pick(); } if (e.target.id === "v16w") S.wish = e.target.value; });
     d.addEventListener("change", function (e) { var r = e.target.dataset && e.target.dataset.r; if (r != null) { S.off = S.off || {}; S.off[m.sum[+r].t.k] = !e.target.checked; } });
-    d.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target.id === "v16w") { e.preventDefault(); el('[data-a="one"]').click(); } });
+    d.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target.id === "v19bq") { e.preventDefault(); el('[data-a="bqs"]').click(); } if (e.key === "Enter" && e.target.id === "v16w") { e.preventDefault(); el('[data-a="one"]').click(); } });
 
     draw();
     three().then(function (T) { if (D) { V = viewer(T); V.paint(); } }).catch(function () { var n = el(".v16-no3d"); if (n) n.hidden = false; });
@@ -338,8 +388,12 @@
       cv.addEventListener("pointerdown", function (e) { dn = e.isPrimary ? [e.clientX, e.clientY] : null; });
       cv.addEventListener("pointerup", function (e) {
         if (!dn || Math.hypot(e.clientX - dn[0], e.clientY - dn[1]) > 8) return; dn = null; var r = cv.getBoundingClientRect(); ray.setFromCamera(new T.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), cam);
-        var hit = ray.intersectObjects(ms.filter(function (x) { return x.visible; }), false)[0]; if (!hit) return; var o = hit.object.userData, f = hit.faceIndex * 3, k = 0; while (k + 1 < o.at.length && o.at[k + 1] <= f) k++; choose(o.t, o.L[k]);
+        var o = under(); if (o) choose(o.t, o.e);
       });
+      function under() { var hit = ray.intersectObjects(ms.filter(function (x) { return x.visible && (S.sel == null || x.userData.t === S.sel || x.material.opacity === 1); }), false)[0]; if (!hit) return null; var o = hit.object.userData, f = hit.faceIndex * 3, k = 0; while (k + 1 < o.at.length && o.at[k + 1] <= f) k++; return { t: o.t, e: o.L[k] }; }
+      /* ชี้เมาส์ที่ชิ้นงาน: รหัส BOQ + การ์ดจาก Central Spec ขึ้นข้างเมาส์ */
+      var mv = null, mvT = 0, SL = window.__mafcSpecLink;
+      if (SL) { cv.addEventListener("pointermove", function (e) { if (e.pointerType !== "mouse") return; if (e.buttons) { mv = null; SL.hide(); return; } mv = [e.clientX, e.clientY]; if (!mvT) mvT = setTimeout(function () { mvT = 0; if (!mv || dead) return; var r = cv.getBoundingClientRect(); ray.setFromCamera(new T.Vector2((mv[0] - r.left) / r.width * 2 - 1, 1 - (mv[1] - r.top) / r.height * 2), cam); var o = under(); if (!o) { SL.hide(); cv.style.cursor = ""; return; } cv.style.cursor = "pointer"; var t = m.types[o.t], sp = link(p).spec[t.k], B = boqOf(p, m, t, o.e)[0]; var a = (props[p.id] || {})[t.k], one = !sp && a && a.picks.length === 1 && (a.exact || a.boq); SL.tip(mv[0], mv[1], { name: t.l, boq: B, code: sp && !sp.skip ? sp.code : one ? a.picks[0].code : "", cat: sp && sp.cat, wait: one, skip: sp && sp.skip }); }, 70); }); cv.addEventListener("pointerleave", function () { mv = null; SL.hide(); }); }
       var ro = new ResizeObserver(size); ro.observe(box); size(); fit();
       return { paint: paint, fit: fit, look: function (i) { var b = new T.Box3(); ms.forEach(function (x) { if (x.userData.t === i && (S.fl < 0 || x.userData.s === S.fl)) b.union(x.geometry.boundingBox); }); if (!b.isEmpty()) { var s = new T.Vector3(); b.getSize(s); if (s.length() < 12) { b.expandByScalar(1.5); } frame(b, cam.position.clone().sub(ctl.target)); } }, free: function () { dead = true; ro.disconnect(); ctl.dispose(); ms.forEach(function (x) { x.geometry.dispose(); x.material.dispose(); }); R.dispose(); if (R.forceContextLoss) R.forceContextLoss(); }, count: function () { return ms.length; } };
     }
@@ -358,11 +412,12 @@
   }
   function paintLoad() { var x = document.getElementById("v16load"); if (!x) { var p = getProj(viewPid); if (p && load && load.pid === p.id) window.renderProjDetail(p); x = document.getElementById("v16load"); } if (x && load) { x.querySelector("span").textContent = load.t; x.querySelector("i").style.width = Math.round((load.p || 0) * 100) + "%"; } }
   function panel(p) {
-    var L = link(p), m = models[p.id], ks = Object.keys(L.spec).filter(function (k) { return !L.spec[k].skip; }), n = p.items.filter(function (i) { return i.ifc; }).length, demo = window.__mafcIfcDemo;
+    var L = link(p), m = models[p.id], ks = Object.keys(L.spec).filter(function (k) { return !L.spec[k].skip; }), n = p.items.filter(function (i) { return i.ifc; }).length, demo = (window.__mafcIfcModels || {})[p.id];
     var e = document.createElement("section"); e.className = "pd-panel v16-panel noprint"; e.id = "v16panel"; e.setAttribute("aria-label", "โมเดล IFC");
     var busy = load && load.pid === p.id;
     e.innerHTML = '<div class="v16-ph"><div class="pd-kick">ใส่สเปกบนโมเดล IFC</div><span>' + h(L.file || "") + "</span></div>" +
       "<p>" + (ks.length ? "ใส่สเปกแล้ว " + ks.length + " ชนิด เป็น " + n + " รายการในโครงการ" : "เปิดไฟล์ IFC จาก Revit แล้วแตะที่พื้น ผนัง หรือสุขภัณฑ์เพื่อใส่สเปก AI ช่วยเสนอจากคลังให้ได้") + "</p>" +
+      (ks.length ? '<details class="v19-links"><summary>ลิงก์วัสดุ ' + ks.length + ' ชนิด: รหัส BOQ กับ Central Spec</summary><ul>' + ks.map(function (k) { var s = L.spec[k]; return "<li><span>" + (s.boq ? '<b class="v19-b">' + h(s.boq) + "</b>" : "ยังไม่มีรหัส BOQ") + '</span><button type="button" class="v19-c" data-cs="' + h(s.code) + '" data-cat="' + h(s.cat) + '">' + h(s.code) + "</button><small>" + h(s.l || k.replace(/^[^|]*\|/, "")) + "</small></li>"; }).join("") + "</ul></details>" : "") +
       (busy ? '<div class="v16-ld" id="v16load" role="status"><span>' + h(load.t) + "</span><div><i></i></div></div>" :
         load ? '<p class="v16-hint">กำลังเปิดโมเดลของโครงการอื่นอยู่ รอให้เสร็จก่อน</p>' : '<div class="v16-pb">' + (m ? '<button type="button" class="btn v16-ai" id="v16open">เปิดโมเดล</button>' : demo ? '<button type="button" class="btn v16-ai" id="v16demo">เปิดโมเดล ' + h(demo.name) + "</button>" : "") +
         '<button type="button" class="btn' + (m || demo ? " ghost" : " v16-ai") + '" id="v16pickf">' + (m || L.file ? "เปิดไฟล์ IFC อื่น" : "เลือกไฟล์ IFC") + '</button><input type="file" id="v16file" accept=".ifc" hidden></div><p class="v16-hint">ไฟล์เปิดอ่านในเครื่องนี้ ไม่ถูกส่งออกไป ไฟล์ใหญ่เกิน 100 MB ควรเปิดบนคอมพิวเตอร์</p>') + '<p id="v16err" class="v16-bad" role="alert" hidden></p>';
@@ -377,6 +432,6 @@
     base.apply(this, arguments);
     try { var at = document.querySelector("#projBody .pd-actions"); if (at && p) at.insertAdjacentElement("afterend", panel(p)); } catch (e) { if (window.console) console.warn("[v16]", e); }
   };
-  window.__mafcIfc16api = { dims: dims, sizeFit: sizeFit, modelNos: modelNos, lib: lib, prompt: prompt, take: take, models: models, props: props, sync: sync, reset: function () { if (D) D.close(); load = null; [models, props].forEach(function (o) { Object.keys(o).forEach(function (k) { delete o[k]; }); }); }, lacks: lacks, stateOf: stateOf };
+  window.__mafcIfc16api = { close: function () { if (D) D.close(); }, boqOf: boqOf, dims: dims, sizeFit: sizeFit, modelNos: modelNos, specIn: specIn, lib: lib, prompt: prompt, take: take, models: models, props: props, sync: sync, reset: function () { if (D) D.close(); load = null; [models, props].forEach(function (o) { Object.keys(o).forEach(function (k) { delete o[k]; }); }); }, lacks: lacks, stateOf: stateOf };
   try { var pj = document.getElementById("proj"); if (pj && !pj.classList.contains("hidden")) window.renderProjects(); } catch (_) {}
 })();
